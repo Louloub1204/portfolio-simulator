@@ -16,7 +16,7 @@ st.set_page_config(
 # ── Custom CSS ────────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@300;400;500&family=Righteous&display=swap');
 
 html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
@@ -44,7 +44,8 @@ section[data-testid="stSidebar"] .stRadio label {
     font-weight: 500;
 }
 section[data-testid="stSidebar"] h2 {
-    color: #e8f4fd !important;
+    color: #1a1a1a !important;
+    font-family: 'Righteous', sans-serif !important;
     font-size: 1.1rem;
     margin-top: 1.2rem;
     border-bottom: 1px solid #1e3a5a;
@@ -142,7 +143,7 @@ with st.sidebar:
 
     st.markdown("## 💰 Investment Parameters")
     initial_capital = st.number_input(
-        "Initial Capital (€)", min_value=0.0, value=10_000.0,
+        "Initial Capital (XOF)", min_value=0.0, value=10_000.0,
         step=500.0, format="%.2f"
     )
 
@@ -154,7 +155,7 @@ with st.sidebar:
         label_visibility="collapsed"
     )
     periodic_payment = st.number_input(
-        f"{freq} Deposit (€)", min_value=0.0, value=500.0,
+        f"{freq} Deposit (XOF)", min_value=0.0, value=500.0,
         step=100.0, format="%.2f"
     )
 
@@ -193,9 +194,9 @@ def yearly_schedule(pv, pmt, r_annual, n_per_yr, yrs):
             total_contributed += pmt
         records.append({
             "Year": yr,
-            "Total Portfolio (€)": balance,
-            "Capital Contributed (€)": total_contributed,
-            "Investment Gains (€)": balance - total_contributed,
+            "Total Portfolio (XOF)": balance,
+            "Capital Contributed (XOF)": total_contributed,
+            "Investment Gains (XOF)": balance - total_contributed,
         })
     return pd.DataFrame(records)
 
@@ -233,14 +234,14 @@ with c1:
     st.markdown(f"""
     <div class="metric-card total">
       <div class="metric-label">Final Portfolio Value</div>
-      <div class="metric-value">€ {fv:,.0f}</div>
+      <div class="metric-value">XOF {fv:,.0f}</div>
       <div class="metric-sub">After {years} year{'s' if years > 1 else ''}</div>
     </div>""", unsafe_allow_html=True)
 with c2:
     st.markdown(f"""
     <div class="metric-card capital">
       <div class="metric-label">Capital Contributed</div>
-      <div class="metric-value">€ {total_capital:,.0f}</div>
+      <div class="metric-value">XOF {total_capital:,.0f}</div>
       <div class="metric-sub">Initial + {n_total:,} {freq.lower()} deposits</div>
     </div>""", unsafe_allow_html=True)
 with c3:
@@ -248,7 +249,7 @@ with c3:
     st.markdown(f"""
     <div class="metric-card gains">
       <div class="metric-label">Investment Gains</div>
-      <div class="metric-value">€ {total_gains:,.0f}</div>
+      <div class="metric-value">XOF {total_gains:,.0f}</div>
       <div class="metric-sub">+{gain_pct:.1f}% return on contributed capital</div>
     </div>""", unsafe_allow_html=True)
 
@@ -271,9 +272,9 @@ with col_chart:
     ax.plot(yrs_x, port, color="#1a5276", linewidth=2.5, label="Total Portfolio")
     ax.plot(yrs_x, cap,  color="#2e86c1", linewidth=1.8, linestyle="--")
 
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"€{x:,.0f}"))
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"XOF{x:,.0f}"))
     ax.set_xlabel("Year", fontsize=10, color="#7f8c8d")
-    ax.set_ylabel("Value (€)", fontsize=10, color="#7f8c8d")
+    ax.set_ylabel("Value (XOF)", fontsize=10, color="#7f8c8d")
     ax.set_title("Portfolio Growth Over Time", fontsize=13,
                  fontfamily="serif", color="#1a2e45", pad=12)
     ax.tick_params(colors="#7f8c8d", labelsize=9)
@@ -310,8 +311,8 @@ with col_pie:
 # Year-by-year table
 st.markdown("### 📋 Year-by-Year Schedule")
 display_df = df.copy()
-for col in ["Total Portfolio (€)", "Capital Contributed (€)", "Investment Gains (€)"]:
-    display_df[col] = display_df[col].apply(lambda x: f"€ {x:,.2f}")
+for col in ["Total Portfolio (XOF)", "Capital Contributed (XOF)", "Investment Gains (XOF)"]:
+    display_df[col] = display_df[col].apply(lambda x: f"XOF {x:,.2f}")
 st.dataframe(display_df, use_container_width=True, hide_index=True)
 
 # Download

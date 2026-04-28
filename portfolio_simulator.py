@@ -4,8 +4,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import pycountry
-from fpdf import FPDF
-from io import BytesIO
 from datetime import datetime
 
 # ── Page config ──────────────────────────────────────────────────────────────
@@ -203,72 +201,86 @@ def yearly_schedule(pv, pmt, r_annual, n_per_yr, yrs):
         })
     return pd.DataFrame(records)
 # ── PDF export helper ─────────────────────────────────────────────────────────
+def _escape_pdf_text(value: str) -> str:
+    return value.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+
+
 def create_pdf_summary(first_name, last_name, address, country, initial_capital,
                        periodic_payment, freq, annual_rate, years,
                        fv, total_capital, total_gains, df):
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.add_page()
+    def make_obj(obj_id: int, body: bytes) -> bytes:
+        return f"{obj_id} 0 obj\n".encode("latin-1") + body + b"endobj\n"
 
-    pdf.set_font("Helvetica", "B", 18)
-    pdf.cell(0, 10, "Portfolio Simulation Summary", ln=True, align="C")
-    pdf.ln(4)
-
-    pdf.set_font("Helvetica", size=11)
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    pdf.cell(0, 6, f"Generated: {generated_at}", ln=True)
-    pdf.ln(4)
-
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Client Information", ln=True)
-    pdf.set_font("Helvetica", size=11)
-    pdf.cell(0, 6, f"Name: {first_name.strip().title()} {last_name.strip().upper()}", ln=True)
-    pdf.cell(0, 6, f"Address: {address.strip() or '—'}", ln=True)
-    pdf.cell(0, 6, f"Country: {country}", ln=True)
-    pdf.ln(4)
-
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Investment Parameters", ln=True)
-    pdf.set_font("Helvetica", size=11)
-    pdf.cell(0, 6, f"Initial Capital: XOF {initial_capital:,.2f}", ln=True)
-    pdf.cell(0, 6, f"Periodic {freq} Deposit: XOF {periodic_payment:,.2f}", ln=True)
-    pdf.cell(0, 6, f"Annual Rate of Return: {annual_rate:.2f}%", ln=True)
-    pdf.cell(0, 6, f"Investment Duration: {years} year{'s' if years > 1 else ''}", ln=True)
-    pdf.ln(4)
-
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Simulation Results", ln=True)
-    pdf.set_font("Helvetica", size=11)
-    pdf.cell(0, 6, f"Final Portfolio Value: XOF {fv:,.2f}", ln=True)
-    pdf.cell(0, 6, f"Total Capital Contributed: XOF {total_capital:,.2f}", ln=True)
-    pdf.cell(0, 6, f"Investment Gains: XOF {total_gains:,.2f}", ln=True)
-    gain_pct = (total_gains / total_capital * 100) if total_capital > 0 else 0
-    pdf.cell(0, 6, f"Return on Contributed Capital: {gain_pct:.1f}%", ln=True)
-    pdf.ln(6)
-
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Year-by-Year Highlights", ln=True)
-    pdf.set_font("Helvetica", size=11)
-    pdf.cell(45, 6, "Year", border=1)
-    pdf.cell(60, 6, "Total Portfolio", border=1)
-    pdf.cell(60, 6, "Capital Contributed", border=1, ln=True)
+    lines = [
+        "Portfolio Simulation Summary",
+        f"Generated: {generated_at}",
+        "",
+        "Client Information",
+        f"Name: {first_name.strip().title()} {last_name.strip().upper()}",
+        f"Address: {address.strip() or '—'}",
+        f"Country: {country}",
+        "",
+        "Investment Parameters",
+        f"Initial Capital: XOF {initial_capital:,.2f}",
+        f"Periodic {freq} Deposit: XOF {periodic_payment:,.2f}",
+        f"Annual Rate of Return: {annual_rate:.2f}%",
+        f"Investment Duration: {years} year{'s' if years > 1 else ''}",
+        "",
+        "Simulation Results",
+        f"Final Portfolio Value: XOF {fv:,.2f}",
+        f"Total Capital Contributed: XOF {total_capital:,.2f}",
+        f"Investment Gains: XOF {total_gains:,.2f}",
+        f"Return on Contributed Capital: {(total_gains / total_capital * 100) if total_capital > 0 else 0:.1f}%",
+        "",
+        "Year-by-Year Highlights",
+    ]
 
     for _, row in df.head(5).iterrows():
-        pdf.cell(45, 6, str(int(row["Year"])), border=1)
-        pdf.cell(60, 6, f"XOF {row['Total Portfolio (XOF)']:,.2f}", border=1)
-        pdf.cell(60, 6, f"XOF {row['Capital Contributed (XOF)']:,.2f}", border=1, ln=True)
+        lines.append(
+            f"Year {int(row['Year'])}: Total Portfolio XOF {row['Total Portfolio (XOF)']:,.2f}, "
+            f"Capital XOF {row['Capital Contributed (XOF)']:,.2f}"
+        )
 
     if len(df) > 5:
         last = df.iloc[-1]
-        pdf.cell(45, 6, "...", border=1)
-        pdf.cell(60, 6, f"XOF {last['Total Portfolio (XOF)']:,.2f}", border=1)
-        pdf.cell(60, 6, f"XOF {last['Capital Contributed (XOF)']:,.2f}", border=1, ln=True)
+        lines.extend([
+            "...",
+            f"Year {int(last['Year'])}: Total Portfolio XOF {last['Total Portfolio (XOF)']:,.2f}, "
+            f"Capital XOF {last['Capital Contributed (XOF)']:,.2f}"
+        ])
 
-    pdf.ln(6)
-    pdf.set_font("Helvetica", "I", 9)
-    pdf.multi_cell(0, 5, "This summary is based on a constant rate of return projection and is provided for illustrative purposes only.")
+    lines.append("")
+    lines.append(
+        "This summary is based on a constant rate of return projection and is provided for illustrative purposes only."
+    )
 
-    return pdf.output(dest="S").encode("latin-1")
+    text_stream = "BT\n/F1 12 Tf\n72 770 Td\n"
+    for line in lines:
+        text_stream += f"({_escape_pdf_text(line)}) Tj\n0 -14 Td\n"
+    text_stream += "ET"
+    content_bytes = text_stream.encode("latin-1", errors="replace")
+
+    pdf_parts = [b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"]
+    pdf_parts.append(make_obj(1, b"<< /Type /Catalog /Pages 2 0 R >>\n"))
+    pdf_parts.append(make_obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n"))
+    pdf_parts.append(make_obj(3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\n"))
+    pdf_parts.append(make_obj(4, f"<< /Length {len(content_bytes)} >>\nstream\n".encode("latin-1") + content_bytes + b"\nendstream\n"))
+    pdf_parts.append(make_obj(5, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\n"))
+
+    offsets = []
+    pdf_data = b""
+    for part in pdf_parts:
+        offsets.append(len(pdf_data))
+        pdf_data += part
+
+    xref = [b"xref\n0 6\n0000000000 65535 f \n"]
+    for offset in offsets:
+        xref.append(f"{offset:010d} 00000 n \n".encode("latin-1"))
+
+    pdf_data += b"".join(xref)
+    pdf_data += f"trailer<< /Size 6 /Root 1 0 R >>\nstartxref\n{len(pdf_data)}\n%%EOF\n".encode("latin-1")
+    return pdf_data
 # ── Main ──────────────────────────────────────────────────────────────────────
 st.markdown("# Portfolio Simulator")
 st.markdown("*Future Value projection with periodic contributions*")

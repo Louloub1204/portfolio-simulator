@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import pycountry
 from datetime import datetime
+from io import BytesIO
+from matplotlib.backends.backend_pdf import PdfPages
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -200,87 +202,127 @@ def yearly_schedule(pv, pmt, r_annual, n_per_yr, yrs):
             "Investment Gains (XOF)": balance - total_contributed,
         })
     return pd.DataFrame(records)
-# ── PDF export helper ─────────────────────────────────────────────────────────
-def _escape_pdf_text(value: str) -> str:
-    return value.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+
+
+def create_growth_figure(df):
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("#f7f9fc")
+
+    yrs_x = df["Year"].values
+    cap = df["Capital Contributed (XOF)"].values
+    port = df["Total Portfolio (XOF)"].values
+
+    ax.fill_between(yrs_x, cap, alpha=0.25, color="#2e86c1", label="Capital Contributed")
+    ax.fill_between(yrs_x, cap, port, alpha=0.35, color="#1abc9c", label="Investment Gains")
+    ax.plot(yrs_x, port, color="#1a5276", linewidth=2.5, label="Total Portfolio")
+    ax.plot(yrs_x, cap, color="#2e86c1", linewidth=1.8, linestyle="--")
+
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"XOF{x:,.0f}"))
+    ax.set_xlabel("Year", fontsize=10, color="#7f8c8d")
+    ax.set_ylabel("Value (XOF)", fontsize=10, color="#7f8c8d")
+    ax.set_title("Portfolio Growth Over Time", fontsize=13,
+                 fontfamily="serif", color="#1a2e45", pad=12)
+    ax.tick_params(colors="#7f8c8d", labelsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["left", "bottom"]].set_color("#d0d8e0")
+    ax.legend(fontsize=9, framealpha=0.7, loc="upper left")
+    ax.grid(axis="y", linestyle="--", alpha=0.4, color="#c0cdd8")
+    fig.tight_layout()
+    return fig
+
+
+def create_pie_figure(total_capital, total_gains):
+    fig, ax = plt.subplots(figsize=(4, 4))
+    fig.patch.set_facecolor("white")
+    wedges, texts, autotexts = ax.pie(
+        [total_capital, total_gains],
+        labels=["Capital", "Gains"],
+        colors=["#2e86c1", "#1abc9c"],
+        explode=[0.03, 0.03],
+        autopct="%1.1f%%",
+        startangle=90,
+        textprops={"fontsize": 10},
+        wedgeprops={"linewidth": 1.5, "edgecolor": "white"},
+    )
+    for at in autotexts:
+        at.set_color("white")
+        at.set_fontweight("bold")
+    ax.set_title("Portfolio\nBreakdown", fontsize=12,
+                 fontfamily="serif", color="#1a2e45")
+    fig.tight_layout()
+    return fig
 
 
 def create_pdf_summary(first_name, last_name, address, country, initial_capital,
                        periodic_payment, freq, annual_rate, years,
                        fv, total_capital, total_gains, df):
-    def make_obj(obj_id: int, body: bytes) -> bytes:
-        return f"{obj_id} 0 obj\n".encode("latin-1") + body + b"endobj\n"
+    buffer = BytesIO()
+    with PdfPages(buffer) as pdf:
+        summary_fig = plt.figure(figsize=(8.27, 11.69))
+        summary_fig.patch.set_facecolor("white")
+        summary_title = "Portfolio Simulation Summary"
+        summary_fig.text(0.5, 0.94, summary_title,
+                         ha="center", va="center", fontsize=22, weight="bold",
+                         color="#1a2e45")
 
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    lines = [
-        "Portfolio Simulation Summary",
-        f"Generated: {generated_at}",
-        "",
-        "Client Information",
-        f"Name: {first_name.strip().title()} {last_name.strip().upper()}",
-        f"Address: {address.strip() or '—'}",
-        f"Country: {country}",
-        "",
-        "Investment Parameters",
-        f"Initial Capital: XOF {initial_capital:,.2f}",
-        f"Periodic {freq} Deposit: XOF {periodic_payment:,.2f}",
-        f"Annual Rate of Return: {annual_rate:.2f}%",
-        f"Investment Duration: {years} year{'s' if years > 1 else ''}",
-        "",
-        "Simulation Results",
-        f"Final Portfolio Value: XOF {fv:,.2f}",
-        f"Total Capital Contributed: XOF {total_capital:,.2f}",
-        f"Investment Gains: XOF {total_gains:,.2f}",
-        f"Return on Contributed Capital: {(total_gains / total_capital * 100) if total_capital > 0 else 0:.1f}%",
-        "",
-        "Year-by-Year Highlights",
-    ]
+        summary_fig.text(0.05, 0.88, f"Nom: {first_name.strip().title()} {last_name.strip().upper()}", fontsize=12)
+        summary_fig.text(0.05, 0.855, f"Adresse: {address.strip() or '—'}", fontsize=12)
+        summary_fig.text(0.05, 0.83, f"Pays: {country}", fontsize=12)
+        summary_fig.text(0.05, 0.79, "Paramètres d'investissement", fontsize=13, weight="bold")
+        summary_fig.text(0.05, 0.765, f"Capital initial: XOF {initial_capital:,.2f}", fontsize=11)
+        summary_fig.text(0.05, 0.745, f"Versement {freq}: XOF {periodic_payment:,.2f}", fontsize=11)
+        summary_fig.text(0.05, 0.725, f"Taux annuel attendu: {annual_rate:.2f}%", fontsize=11)
+        summary_fig.text(0.05, 0.705, f"Durée: {years} an{'s' if years > 1 else ''}", fontsize=11)
 
-    for _, row in df.head(5).iterrows():
-        lines.append(
-            f"Year {int(row['Year'])}: Total Portfolio XOF {row['Total Portfolio (XOF)']:,.2f}, "
-            f"Capital XOF {row['Capital Contributed (XOF)']:,.2f}"
+        summary_fig.text(0.05, 0.665, "Résultats de simulation", fontsize=13, weight="bold")
+        summary_fig.text(0.05, 0.645, f"Valeur finale du portefeuille: XOF {fv:,.2f}", fontsize=11)
+        summary_fig.text(0.05, 0.625, f"Capital total investi: XOF {total_capital:,.2f}", fontsize=11)
+        summary_fig.text(0.05, 0.605, f"Gains: XOF {total_gains:,.2f}", fontsize=11)
+        gain_pct = (total_gains / total_capital * 100) if total_capital > 0 else 0
+        summary_fig.text(0.05, 0.585, f"Retour sur capital investi: {gain_pct:.1f}%", fontsize=11)
+
+        summary_fig.text(0.05, 0.54, "Faits saillants annuels", fontsize=13, weight="bold")
+        latest = df.iloc[-1]
+        summary_fig.text(0.05, 0.515,
+                         f"Après {years} ans, le portefeuille dépasse XOF {latest['Total Portfolio (XOF)']:,.2f}.", fontsize=11)
+        summary_fig.text(0.05, 0.495,
+                         f"Capital total investi: XOF {latest['Capital Contributed (XOF)']:,.2f}.", fontsize=11)
+        summary_fig.text(0.05, 0.47,
+                         "Ce rapport est basé sur un taux de rendement constant et est fourni à titre indicatif.", fontsize=10, color="#555555")
+
+        pdf.savefig(summary_fig)
+        plt.close(summary_fig)
+
+        pdf.savefig(create_growth_figure(df))
+        plt.close()
+
+        pdf.savefig(create_pie_figure(total_capital, total_gains))
+        plt.close()
+
+        table_fig = plt.figure(figsize=(8.27, 11.69))
+        table_fig.patch.set_facecolor("white")
+        ax = table_fig.add_subplot(111)
+        ax.axis("off")
+        table_data = df.head(10).copy()
+        table_data["Total Portfolio (XOF)"] = table_data["Total Portfolio (XOF)"].map(lambda x: f"XOF {x:,.2f}")
+        table_data["Capital Contributed (XOF)"] = table_data["Capital Contributed (XOF)"].map(lambda x: f"XOF {x:,.2f}")
+        table = ax.table(
+            cellText=table_data.values,
+            colLabels=table_data.columns,
+            cellLoc="center",
+            loc="center",
+            colColours=["#f0f4f8"] * len(table_data.columns),
         )
+        table.auto_set_font_size(False)
+        table.set_fontsize(9)
+        table.scale(1, 1.8)
+        ax.set_title("Tableau année par année", pad=20, fontweight="bold", fontsize=14)
+        pdf.savefig(table_fig)
+        plt.close(table_fig)
 
-    if len(df) > 5:
-        last = df.iloc[-1]
-        lines.extend([
-            "...",
-            f"Year {int(last['Year'])}: Total Portfolio XOF {last['Total Portfolio (XOF)']:,.2f}, "
-            f"Capital XOF {last['Capital Contributed (XOF)']:,.2f}"
-        ])
-
-    lines.append("")
-    lines.append(
-        "This summary is based on a constant rate of return projection and is provided for illustrative purposes only."
-    )
-
-    text_stream = "BT\n/F1 12 Tf\n72 770 Td\n"
-    for line in lines:
-        text_stream += f"({_escape_pdf_text(line)}) Tj\n0 -14 Td\n"
-    text_stream += "ET"
-    content_bytes = text_stream.encode("latin-1", errors="replace")
-
-    pdf_parts = [b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"]
-    pdf_parts.append(make_obj(1, b"<< /Type /Catalog /Pages 2 0 R >>\n"))
-    pdf_parts.append(make_obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n"))
-    pdf_parts.append(make_obj(3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\n"))
-    pdf_parts.append(make_obj(4, f"<< /Length {len(content_bytes)} >>\nstream\n".encode("latin-1") + content_bytes + b"\nendstream\n"))
-    pdf_parts.append(make_obj(5, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\n"))
-
-    offsets = []
-    pdf_data = b""
-    for part in pdf_parts:
-        offsets.append(len(pdf_data))
-        pdf_data += part
-
-    xref = [b"xref\n0 6\n0000000000 65535 f \n"]
-    for offset in offsets:
-        xref.append(f"{offset:010d} 00000 n \n".encode("latin-1"))
-
-    pdf_data += b"".join(xref)
-    pdf_data += f"trailer<< /Size 6 /Root 1 0 R >>\nstartxref\n{len(pdf_data)}\n%%EOF\n".encode("latin-1")
-    return pdf_data
+    buffer.seek(0)
+    return buffer.read()
 # ── Main ──────────────────────────────────────────────────────────────────────
 st.markdown("# Portfolio Simulator")
 st.markdown("*Future Value projection with periodic contributions*")
@@ -340,54 +382,14 @@ st.markdown("---")
 col_chart, col_pie = st.columns([3, 1.4])
 
 with col_chart:
-    fig, ax = plt.subplots(figsize=(9, 4.5))
-    fig.patch.set_facecolor("white")
-    ax.set_facecolor("#f7f9fc")
-
-    yrs_x = df["Year"].values
-    cap   = df["Capital Contributed (XOF)"].values
-    port  = df["Total Portfolio (XOF)"].values
-
-    ax.fill_between(yrs_x, cap,  alpha=0.25, color="#2e86c1", label="Capital Contributed")
-    ax.fill_between(yrs_x, cap, port, alpha=0.35, color="#1abc9c", label="Investment Gains")
-    ax.plot(yrs_x, port, color="#1a5276", linewidth=2.5, label="Total Portfolio")
-    ax.plot(yrs_x, cap,  color="#2e86c1", linewidth=1.8, linestyle="--")
-
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"XOF{x:,.0f}"))
-    ax.set_xlabel("Year", fontsize=10, color="#7f8c8d")
-    ax.set_ylabel("Value (XOF)", fontsize=10, color="#7f8c8d")
-    ax.set_title("Portfolio Growth Over Time", fontsize=13,
-                 fontfamily="serif", color="#1a2e45", pad=12)
-    ax.tick_params(colors="#7f8c8d", labelsize=9)
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.spines[["left", "bottom"]].set_color("#d0d8e0")
-    ax.legend(fontsize=9, framealpha=0.7, loc="upper left")
-    ax.grid(axis="y", linestyle="--", alpha=0.4, color="#c0cdd8")
-    plt.tight_layout()
+    fig = create_growth_figure(df)
     st.pyplot(fig)
-    plt.close()
+    plt.close(fig)
 
 with col_pie:
-    fig2, ax2 = plt.subplots(figsize=(4, 4))
-    fig2.patch.set_facecolor("white")
-    wedges, texts, autotexts = ax2.pie(
-        [total_capital, total_gains],
-        labels=["Capital", "Gains"],
-        colors=["#2e86c1", "#1abc9c"],
-        explode=[0.03, 0.03],
-        autopct="%1.1f%%",
-        startangle=90,
-        textprops={"fontsize": 10},
-        wedgeprops={"linewidth": 1.5, "edgecolor": "white"},
-    )
-    for at in autotexts:
-        at.set_color("white")
-        at.set_fontweight("bold")
-    ax2.set_title("Portfolio\nBreakdown", fontsize=12,
-                  fontfamily="serif", color="#1a2e45")
-    plt.tight_layout()
+    fig2 = create_pie_figure(total_capital, total_gains)
     st.pyplot(fig2)
-    plt.close()
+    plt.close(fig2)
 
 # Year-by-year table
 st.markdown("### 📋 Year-by-Year Schedule")

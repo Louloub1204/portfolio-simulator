@@ -4,6 +4,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import pycountry
+from fpdf import FPDF
+from io import BytesIO
+from datetime import datetime
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -199,7 +202,73 @@ def yearly_schedule(pv, pmt, r_annual, n_per_yr, yrs):
             "Investment Gains (XOF)": balance - total_contributed,
         })
     return pd.DataFrame(records)
+# ── PDF export helper ─────────────────────────────────────────────────────────
+def create_pdf_summary(first_name, last_name, address, country, initial_capital,
+                       periodic_payment, freq, annual_rate, years,
+                       fv, total_capital, total_gains, df):
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
 
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.cell(0, 10, "Portfolio Simulation Summary", ln=True, align="C")
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", size=11)
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    pdf.cell(0, 6, f"Generated: {generated_at}", ln=True)
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Client Information", ln=True)
+    pdf.set_font("Helvetica", size=11)
+    pdf.cell(0, 6, f"Name: {first_name.strip().title()} {last_name.strip().upper()}", ln=True)
+    pdf.cell(0, 6, f"Address: {address.strip() or '—'}", ln=True)
+    pdf.cell(0, 6, f"Country: {country}", ln=True)
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Investment Parameters", ln=True)
+    pdf.set_font("Helvetica", size=11)
+    pdf.cell(0, 6, f"Initial Capital: XOF {initial_capital:,.2f}", ln=True)
+    pdf.cell(0, 6, f"Periodic {freq} Deposit: XOF {periodic_payment:,.2f}", ln=True)
+    pdf.cell(0, 6, f"Annual Rate of Return: {annual_rate:.2f}%", ln=True)
+    pdf.cell(0, 6, f"Investment Duration: {years} year{'s' if years > 1 else ''}", ln=True)
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Simulation Results", ln=True)
+    pdf.set_font("Helvetica", size=11)
+    pdf.cell(0, 6, f"Final Portfolio Value: XOF {fv:,.2f}", ln=True)
+    pdf.cell(0, 6, f"Total Capital Contributed: XOF {total_capital:,.2f}", ln=True)
+    pdf.cell(0, 6, f"Investment Gains: XOF {total_gains:,.2f}", ln=True)
+    gain_pct = (total_gains / total_capital * 100) if total_capital > 0 else 0
+    pdf.cell(0, 6, f"Return on Contributed Capital: {gain_pct:.1f}%", ln=True)
+    pdf.ln(6)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Year-by-Year Highlights", ln=True)
+    pdf.set_font("Helvetica", size=11)
+    pdf.cell(45, 6, "Year", border=1)
+    pdf.cell(60, 6, "Total Portfolio", border=1)
+    pdf.cell(60, 6, "Capital Contributed", border=1, ln=True)
+
+    for _, row in df.head(5).iterrows():
+        pdf.cell(45, 6, str(int(row["Year"])), border=1)
+        pdf.cell(60, 6, f"XOF {row['Total Portfolio (XOF)']:,.2f}", border=1)
+        pdf.cell(60, 6, f"XOF {row['Capital Contributed (XOF)']:,.2f}", border=1, ln=True)
+
+    if len(df) > 5:
+        last = df.iloc[-1]
+        pdf.cell(45, 6, "...", border=1)
+        pdf.cell(60, 6, f"XOF {last['Total Portfolio (XOF)']:,.2f}", border=1)
+        pdf.cell(60, 6, f"XOF {last['Capital Contributed (XOF)']:,.2f}", border=1, ln=True)
+
+    pdf.ln(6)
+    pdf.set_font("Helvetica", "I", 9)
+    pdf.multi_cell(0, 5, "This summary is based on a constant rate of return projection and is provided for illustrative purposes only.")
+
+    return pdf.output(dest="S").encode("latin-1")
 # ── Main ──────────────────────────────────────────────────────────────────────
 st.markdown("# Portfolio Simulator")
 st.markdown("*Future Value projection with periodic contributions*")
@@ -317,12 +386,27 @@ st.dataframe(display_df, use_container_width=True, hide_index=True)
 
 # Download
 csv = df.to_csv(index=False).encode("utf-8")
-st.download_button(
-    "⬇  Download Schedule as CSV",
-    data=csv,
-    file_name=f"portfolio_{last_name.strip().lower()}_{first_name.strip().lower()}.csv",
-    mime="text/csv",
+pdf_bytes = create_pdf_summary(
+    first_name, last_name, address, country,
+    initial_capital, periodic_payment, freq, annual_rate, years,
+    fv, total_capital, total_gains, df
 )
+
+col_csv, col_pdf = st.columns(2)
+with col_csv:
+    st.download_button(
+        "⬇  Download Schedule as CSV",
+        data=csv,
+        file_name=f"portfolio_{last_name.strip().lower()}_{first_name.strip().lower()}.csv",
+        mime="text/csv",
+    )
+with col_pdf:
+    st.download_button(
+        "⬇  Télécharger le résumé PDF",
+        data=pdf_bytes,
+        file_name=f"simulation_resume_{last_name.strip().lower()}_{first_name.strip().lower()}.pdf",
+        mime="application/pdf",
+    )
 
 st.markdown("---")
 st.markdown(

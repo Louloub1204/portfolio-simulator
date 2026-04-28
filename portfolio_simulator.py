@@ -264,8 +264,8 @@ with col_chart:
     ax.set_facecolor("#f7f9fc")
 
     yrs_x = df["Year"].values
-    cap   = df["Capital Contributed (€)"].values
-    port  = df["Total Portfolio (€)"].values
+    cap   = df["Capital Contributed (XOF)"].values
+    port  = df["Total Portfolio (XOF)"].values
 
     ax.fill_between(yrs_x, cap,  alpha=0.25, color="#2e86c1", label="Capital Contributed")
     ax.fill_between(yrs_x, cap, port, alpha=0.35, color="#1abc9c", label="Investment Gains")
